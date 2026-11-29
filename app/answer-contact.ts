@@ -3,6 +3,12 @@ import type { AnswerKnowledge } from "./answer-knowledge";
 export const CONTACT_EMAIL_PATTERN = /[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?)+/gi;
 const phoneDigits = (text: string) => text.replace(/[- .\s]/g, "");
 
+// Inline-code delimiters belong to the document's Markdown, not the address.
+// Keep the email matcher unchanged for other callers and untrusted user input.
+function contactText(text: string) {
+  return text.replace(/(`+)([^`\r\n]+)\1/g, "$2");
+}
+
 export function isDirectContactQuestion(question: string) {
   const normalized = question.replace(/\s+/g, "");
   // An anchored allowlist for pure contact lookup only. Mixed intent must reach
@@ -16,7 +22,7 @@ export function isDirectContactQuestion(question: string) {
 export function findRegisteredContactDetails(knowledge: AnswerKnowledge, businessId: string) {
   const source = knowledge.sources.find(item => item.id === `business-details-${businessId}`);
   if (!source) return null;
-  const text = source.parts.map(part => part.text).join("\n");
+  const text = contactText(source.parts.map(part => part.text).join("\n"));
   const field = (label: string) => text.match(new RegExp(`^${label}:\\s*(.+)$`, "m"))?.[1].replace(/\s+/g, " ").trim().replace(/[.!。]+$/, "") || "";
   const department = field("담당 부서"), email = field("이메일"), phone = field("연락처"), hours = field("전화 상담 가능 시간");
   const exactEmail = email.match(CONTACT_EMAIL_PATTERN)?.[0] === email;
@@ -30,7 +36,7 @@ export function findRegisteredContactDetails(knowledge: AnswerKnowledge, busines
 export function findBusinessEmail(knowledge: AnswerKnowledge, phone = ""): string | null {
   const emails = new Set<string>();
   for (const source of knowledge.sources) for (const part of source.parts) {
-    const blocks = part.text.split(/\n\s*\n|\n(?=#{1,6}\s)/);
+    const blocks = contactText(part.text).split(/\n\s*\n|\n(?=#{1,6}\s)/);
     for (const block of blocks) {
       if (phone && !phoneDigits(block).includes(phoneDigits(phone))) continue;
       if (!/(?:문의|담당|연락처|이메일|메일주소)/.test(part.title + "\n" + block)) continue;
