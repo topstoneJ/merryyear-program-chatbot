@@ -9,6 +9,10 @@ on:
         description: Verify the configured Azure target without deploying
         type: boolean
         default: false
+      build_only:
+        description: Test and package source without Azure access or deployment
+        type: boolean
+        default: false
 
 concurrency:
   group: azure-production
@@ -19,6 +23,7 @@ permissions:
 
 jobs:
   preflight:
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -43,7 +48,7 @@ jobs:
 
   build-and-deploy:
     needs: preflight
-    if: ${{ !inputs.inspect_only }}
+    if: ${{ always() && !inputs.inspect_only && (needs.preflight.result == 'success' || inputs.build_only) }}
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -87,6 +92,11 @@ jobs:
         run: node scripts/check-deployment-data.mjs
 
       - name: Run tests
+        env:
+          AI_PROVIDER: ''
+          AZURE_OPENAI_API_KEY: ''
+          AZURE_OPENAI_BASE_URL: ''
+          AZURE_OPENAI_DEPLOYMENT: ''
         run: pnpm test
 
       - name: Test deployment configuration and verification
@@ -109,25 +119,39 @@ jobs:
       - name: Reject runtime data in deployment package
         run: node scripts/check-deployment-data.mjs deploy
 
+      - name: Preserve verified deployment package
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ github.sha }}
+          path: deploy/
+          include-hidden-files: true
+          retention-days: 1
+
       - name: Sign in to Azure
+        if: ${{ !inputs.build_only }}
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Deploy to Azure App Service
+        if: ${{ !inputs.build_only }}
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           package: deploy
 
       - name: Configure AI connection
+        if: ${{ !inputs.build_only }}
         id: configure_ai
         run: python3 scripts/configure-ai-deployment.py configure
 
       - name: Restart Azure App Service
+        if: ${{ !inputs.build_only }}
         run: az webapp restart --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME"
 
       - name: Verify production health
+        if: ${{ !inputs.build_only }}
         shell: bash
         run: |
           for attempt in {1..30}; do
@@ -140,6 +164,7 @@ jobs:
           exit 1
 
       - name: Verify connected AI response
+        if: ${{ !inputs.build_only }}
         id: verify_ai
         shell: bash
         run: |

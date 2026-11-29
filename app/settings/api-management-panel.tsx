@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 
-type Usage = { date: string; dateKey: string; currentDate: string; model: string; apiProvider: "google" | "openai" | "anthropic" | null; apiKeyConfigured: boolean; storedApiKeyConfigured: boolean; environmentApiKeyConfigured: boolean; trackingStartedAt: number | null; pricingUrl: string | null; provider: string | null;
+type Usage = { date: string; dateKey: string; currentDate: string; model: string; apiProvider: "google" | "openai" | "azure-openai" | "anthropic" | null; apiKeyConfigured: boolean; storedApiKeyConfigured: boolean; environmentApiKeyConfigured: boolean; apiKeyManagedByEnvironment?: boolean; apiKeyDisabled?: boolean; trackingStartedAt: number | null; pricingUrl: string | null; provider: string | null;
   models: { model: string; provider: string | null; pricingUrl: string | null; requests: number; inputTokens: number; outputTokens: number; thoughtTokens: number; estimatedUsd: number; unmeasured: number; unpriced: number }[];
   rates: { input: number; output: number; cached: number } | null;
   totals: { requests: number; failed: number; inputTokens: number; outputTokens: number; thoughtTokens: number; cachedTokens: number; estimatedUsd: number; unpriced: number };
@@ -47,7 +47,7 @@ export default function ApiManagementPanel() {
     return () => controller.abort();
   }, [from, to, query]);
   async function saveKey() {
-    if (!apiKey.trim() || saving) return;
+    if (!apiKey.trim() || saving || usage?.apiKeyManagedByEnvironment) return;
     setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/api-management", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: apiKey.trim() }) });
@@ -58,7 +58,7 @@ export default function ApiManagementPanel() {
     finally { setSaving(false); }
   }
   async function deleteKey() {
-    if (!usage?.storedApiKeyConfigured || saving) return;
+    if (!usage?.storedApiKeyConfigured || saving || usage.apiKeyManagedByEnvironment) return;
     setSaving(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/api-management", { method: "DELETE" });
@@ -69,12 +69,25 @@ export default function ApiManagementPanel() {
     } catch (error) { setError(error instanceof Error ? error.message : "API 키를 삭제하지 못했습니다."); }
     finally { setSaving(false); }
   }
+  async function restoreEnvironment() {
+    if (!usage?.apiKeyManagedByEnvironment || !usage.apiKeyDisabled || saving) return;
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/api-management", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ useEnvironment: true }) });
+      const payload = await response.json(); if (!response.ok) throw new Error(payload.error);
+      refresh(); setNotice("서버에 설정된 Azure API 연결을 다시 사용합니다.");
+    } catch (error) { setError(error instanceof Error ? error.message : "API 연결을 다시 사용하지 못했습니다."); }
+    finally { setSaving(false); }
+  }
   return <div className="api-management-panel">
     <section className="settings-card"><h2>API 연결</h2><p className="field-help"><b>{loading ? "API 연결 상태 확인 중" : usage?.apiKeyConfigured ? `${usage.provider || "AI"} API 연결됨` : "API 없음"}</b>{usage?.apiKeyConfigured ? ` · 사용 모델 ${usage.model}` : ""}</p>
       {usage?.apiKeyConfigured && <p className="field-help">{usage.rates ? `현재 등록 단가: 100만 토큰당 입력 $${usage.rates.input}, 출력·생각 $${usage.rates.output}, 캐시 입력 $${usage.rates.cached}. ` : "현재 모델의 단가가 등록되지 않아 요금을 계산할 수 없습니다. "}{usage.pricingUrl ? <a href={usage.pricingUrl} target="_blank" rel="noreferrer">{usage.provider} 공식 요금표</a> : "공식 요금표가 등록되지 않은 모델입니다."}</p>}
-      <label className="field"><span>API 키</span><input type="password" autoComplete="new-password" value={apiKey} disabled={saving || !usage} maxLength={300} onChange={e => setApiKey(e.target.value)} placeholder={usage?.apiKeyConfigured ? "설정됨 · 변경할 때만 새 키 입력" : "API 키 입력"} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void saveKey(); } }} /></label>
+      {usage?.apiKeyManagedByEnvironment ? <>
+        <p className="field-help">Azure API 연결은 서버 환경 설정에서 관리합니다. 연결을 변경하거나 중지하려면 운영 담당자에게 문의해 주세요.</p>
+        {usage.apiKeyDisabled && <><p className="field-help">관리 화면에서 API 연결이 중지된 상태입니다.</p><button type="button" className="knowledge-submit" disabled={saving || !usage.environmentApiKeyConfigured} onClick={() => void restoreEnvironment()}>{saving ? "처리 중…" : "Azure API 연결 다시 사용"}</button></>}
+      </> : <><label className="field"><span>API 키</span><input type="password" autoComplete="new-password" value={apiKey} disabled={saving || !usage} maxLength={300} onChange={e => setApiKey(e.target.value)} placeholder={usage?.apiKeyConfigured ? "설정됨 · 변경할 때만 새 키 입력" : "API 키 입력"} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void saveKey(); } }} /></label>
       <div className="api-key-actions"><button type="button" className="knowledge-submit" disabled={saving || !apiKey.trim() || !usage} onClick={() => void saveKey()}>{saving ? "처리 중…" : "API 키 저장"}</button><button type="button" className="danger-button" disabled={saving || !usage?.storedApiKeyConfigured} onClick={() => setConfirmDelete(true)}>API 키 삭제</button></div>
-      {usage?.apiKeyConfigured && usage.environmentApiKeyConfigured && !usage.storedApiKeyConfigured && <p className="field-help">관리 화면에 저장한 키가 없으며 사이트의 기본 연결 키를 사용 중입니다.</p>}
+      {usage?.apiKeyConfigured && usage.environmentApiKeyConfigured && !usage.storedApiKeyConfigured && <p className="field-help">관리 화면에 저장한 키가 없으며 사이트의 기본 연결 키를 사용 중입니다.</p>}</>}
       {notice && <p className="settings-notice" role="status">{notice}</p>}
     </section>
     <section className="settings-card"><div className="api-usage-heading"><h2>API 사용량</h2><div className="period-panel"><label><input aria-label="시작일" type="date" min={shiftYear(to, -1)} max={to} value={from} onChange={e => { if (e.target.value) setFrom(e.target.value); }} /></label><i>–</i><label><input aria-label="종료일" type="date" min={from} max={[today, shiftYear(from, 1)].sort()[0]} value={to} onChange={e => { if (e.target.value) setTo(e.target.value); }} /></label></div><button type="button" className="cancel-button" disabled={loading} onClick={refresh}>{loading ? "불러오는 중…" : "새로고침"}</button></div>

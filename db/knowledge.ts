@@ -285,6 +285,15 @@ export async function encryptConfiguredGeminiApiKey(value: string) {
 export const GEMINI_API_KEY_DISABLED = "!disabled";
 export function configuredGeminiApiKeyStatus(stored: string | null | undefined, fallback = process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY) {
   const disabled = stored === GEMINI_API_KEY_DISABLED;
+  if (process.env.AI_PROVIDER === "azure-openai") {
+    const environmentKey = process.env.AZURE_OPENAI_API_KEY?.trim();
+    return {
+      apiKeyConfigured: !disabled && Boolean(environmentKey),
+      storedApiKeyConfigured: false,
+      environmentApiKeyConfigured: Boolean(environmentKey),
+      apiKeyManagedByEnvironment: true,
+    };
+  }
   return {
     apiKeyConfigured: !disabled && Boolean(stored || fallback),
     storedApiKeyConfigured: !disabled && Boolean(stored),
@@ -298,6 +307,9 @@ export async function getConfiguredGeminiApiKey(settingsRow?: { gemini_api_key_e
     ? await (await ensureKnowledgeSchema()).prepare("SELECT gemini_api_key_encrypted FROM site_settings WHERE id = 'default'").first<{ gemini_api_key_encrypted: string | null }>()
     : settingsRow;
   if (row?.gemini_api_key_encrypted === GEMINI_API_KEY_DISABLED) return undefined;
+  // Explicit Azure mode uses only its environment key. A stored legacy key or
+  // another provider's environment key must never be sent to Azure.
+  if (process.env.AI_PROVIDER === "azure-openai") return process.env.AZURE_OPENAI_API_KEY?.trim() || undefined;
   if (!row?.gemini_api_key_encrypted) return fallback;
   try {
     const [iv, encrypted] = row.gemini_api_key_encrypted.split(".");

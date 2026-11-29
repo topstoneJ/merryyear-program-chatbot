@@ -75,6 +75,7 @@ pnpm build
 | 구분 | 변수 |
 | --- | --- |
 | AI 모델 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` |
+| Azure OpenAI | `AI_PROVIDER=azure-openai`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_BASE_URL`, `AZURE_OPENAI_DEPLOYMENT` |
 | 자료 내보내기 | `DRIVE_EXPORT_KEY` |
 | 관리자 부트스트랩 | `ADMIN_ID`, `ADMIN_PASSWORD`, `ADMIN_BOOTSTRAP_REVISION` |
 | 관리자 보안 | `ADMIN_SESSION_SECRET`, `API_KEY_ENCRYPTION_SECRET` |
@@ -130,8 +131,15 @@ GitHub 저장소의 `production` 환경에는 Azure 로그인 정보인 `AZURE_C
 | `AZURE_WEBAPP_NAME` | Azure App Service 이름 |
 | `AZURE_RESOURCE_GROUP` | App Service가 속한 리소스 그룹 |
 | `AZURE_WEBAPP_URL` | 상태 확인에 사용할 공개 서비스 주소 |
+| `AI_PROVIDER` | Azure 연결 시 `azure-openai`, 미지정 시 기존 Google 배포 방식 |
+| `AZURE_OPENAI_RESOURCE_GROUP`, `AZURE_OPENAI_RESOURCE_NAME` | 기존 Azure OpenAI 리소스 그룹과 이름 |
+| `AZURE_OPENAI_BASE_URL` | 리소스의 HTTPS `/openai/v1/` 주소 |
+| `AZURE_OPENAI_DEPLOYMENT` | 실제 요청에 사용할 배포명 |
+| `AZURE_OPENAI_MODEL`, `AZURE_OPENAI_MODEL_VERSION` | 배포 전 확인할 모델명과 버전(모델명 미지정 시 배포명과 대조) |
 
 배포 대상 App Service의 시작 명령은 standalone 출력의 `server.js`를 실행하도록 구성해야 합니다. 데이터베이스·Storage·AI·관리자 관련 환경 변수는 Azure App Service에서 별도로 유지되므로 소스 배포 패키지에 운영 데이터를 넣지 않습니다.
+
+워크플로는 대상 앱의 기본 도메인과 공개 주소, 기존 DB 설정, Azure 모델의 배포 성공 상태와 모델·버전을 먼저 대조합니다. 수동 실행의 `inspect_only`를 선택하면 이 확인만 수행하며 배포하지 않습니다. Azure 모드에서는 기존 배포 계정으로 리소스의 키를 읽어 App Service의 비공개 환경 설정에 반영합니다. 해당 계정에는 대상 앱 설정 변경과 Azure OpenAI 키 조회 권한이 있어야 합니다. 키는 저장소나 배포 파일에 넣지 않습니다. 연결 확인에 실패하면 변경 전 AI 설정을 복원하며 임시 복원 파일은 실행 종료 시 삭제합니다.
 
 ## 내부 데이터 제외 원칙
 
@@ -163,11 +171,15 @@ GitHub 저장소의 `production` 환경에는 Azure 로그인 정보인 `AZURE_C
 
 ## AI 공급자와 전송 범위
 
-입력한 API 키가 `sk-ant-`로 시작하면 Anthropic, 그 밖의 `sk-`이면 OpenAI, 나머지는 Google 경로를 선택합니다. 자동 판별은 키의 실제 유효성이나 계약 조건을 검증하지 않으므로 공급사에서 발급한 키를 확인해 등록합니다. 모델은 `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`로 바꿀 수 있습니다.
+`AI_PROVIDER=azure-openai`이면 키 형태와 무관하게 Azure OpenAI를 사용합니다. `AZURE_OPENAI_BASE_URL`은 `https://<리소스명>.openai.azure.com/openai/v1/` 또는 `https://<리소스명>.services.ai.azure.com/openai/v1/`, `AZURE_OPENAI_DEPLOYMENT`는 실제 Azure 배포명(예: `gpt-6.2-sol`)입니다. 키는 `AZURE_OPENAI_API_KEY`로만 지정하며 기존 DB의 다른 공급사 키와 환경 변수는 사용하지 않습니다. 기존 키는 복귀를 위해 보존합니다. 관리 화면에는 Azure 환경에서 관리되는 연결로 표시하며 수동 키 변경을 차단합니다. 이전에 API를 명시적으로 중지한 상태는 유지되므로 관리 화면에서 Azure 연결을 활성화해야 합니다.
+
+Azure 연결은 Responses API, `store:false`, `reasoning.effort:low`를 사용합니다. 사용량은 `azure-openai/<배포명>`으로 구분하고 Azure 계약 단가를 확인하기 전까지 비용을 임의 추정하지 않습니다. 배포 검증은 실제 Azure 응답을 확인하며, 기존 관리자 인증이 가능하면 챗봇을 경유한 응답과 해당 모델의 사용량 증가도 확인합니다. 관리자 인증이 불가능하면 이 마지막 검증은 미확인으로 보고합니다. Azure 리소스가 한국 중부에 있어도 Global Standard 추론의 한국 내 처리만을 보장하지는 않습니다.
+
+Azure 모드를 지정하지 않으면 입력한 API 키가 `sk-ant-`로 시작할 때 Anthropic, 그 밖의 `sk-`이면 OpenAI, 나머지는 Google 경로를 선택합니다. 자동 판별은 키의 실제 유효성이나 계약 조건을 검증하지 않으므로 공급사에서 발급한 키를 확인해 등록합니다. 모델은 `ANTHROPIC_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`로 바꿀 수 있습니다.
 
 Gemini 기본 모델은 `gemini-4-hydrogen`입니다. 2026-11-23 [공식 가격표](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen) 기준 유료 등급에서 100만 토큰당 입력 USD 1.50, 출력·생각 USD 7.50, 캐시 입력 USD 0.075입니다. 기존 Azure 앱 설정이나 로컬 실행 환경에 `GEMINI_MODEL`이 지정돼 있으면 그 값이 우선하므로, 업그레이드 시 `gemini-4-hydrogen`으로 변경하고 앱을 다시 시작합니다. `GEMINI_MODEL=gemini-3.8-flash`로 기존 모델을 선택할 수 있습니다. 모델 변경 후 FAQ는 새 모델 기준으로 다시 승인·생성해야 재사용되며 기존 FAQ를 자동 유료 재생성하지 않습니다.
 
-Azure 배포 워크플로는 GitHub의 `GEMINI_MODEL` 변수(미지정 시 `gemini-4-hydrogen`)를 Azure 앱 설정에 반영하고, 재시작 후 같은 값인지 확인합니다. 운영 모델을 바꿀 때는 이 변수도 함께 변경합니다. 앱 설정 전체나 API 키를 배포 로그에 출력하지 않습니다.
+Google 모드의 배포 워크플로는 GitHub의 `GEMINI_MODEL` 변수(미지정 시 `gemini-4-hydrogen`)를 Azure 앱 설정에 반영합니다. 운영 모델을 바꿀 때는 해당 공급사의 GitHub 배포 변수도 함께 변경합니다. 앱 설정 전체나 API 키를 배포 로그에 출력하지 않습니다.
 
 일반 사업 채팅은 마스킹한 질문, 같은 대화의 질문·답변 이력(최대 100회·5만 자), 선택한 사업의 공개·활성 자료와 공통자료, 답변 설정, 사업 담당자 연락처를 외부 AI에 보낼 수 있습니다. 일반 채팅 요청에 IP·세션 번호·관리자 계정을 넣지는 않습니다. 관리자 가이드는 권한 범위의 관리자 아이디·권한·반복 질문 등 운영 상태를 포함할 수 있으며 자료 분석·재분류에도 별도 전송 경로가 있습니다.
 
