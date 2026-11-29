@@ -43,6 +43,15 @@ test('registered contact lookup accepts balanced code formatting around the regi
   assert.equal(registered.phone, '02-1234-5678');
 });
 
+test('an email with a formatted local part remains withheld when its source quotation conflicts', () => {
+  const knowledge = contactKnowledge();
+  knowledge.sources = [knowledge.sources[1]];
+  knowledge.sources[0].parts[0].text = '사업 담당자 문의\n전화번호: 02-1234-5678\n이메일: `impact`@example.org';
+  assert.equal(findBusinessEmail(knowledge, '02-1234-5678'), 'impact@example.org');
+  knowledge.conflicts = [{ left: { quote: '이메일: `impact`@example.org' }, right: { quote: '이메일: changed@example.org' } }];
+  assert.equal(findBusinessEmail(knowledge, '02-1234-5678'), null);
+});
+
 test('ordinary reviewed answers receive the verified email instead of a false missing-contact claim', async () => {
   const h = chatHarness({ knowledge: contactKnowledge(), settings: { showSources: true },
     draft: { decision: 'consult', resolution: 'missing_policy', text: '해당 비용의 지원 여부는 자료만으로 확정하기 어려워 사업 담당자 확인이 필요해요.' } });

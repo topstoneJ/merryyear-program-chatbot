@@ -43,7 +43,7 @@ export function findBusinessEmail(knowledge: AnswerKnowledge, phone = ""): strin
       if (/(?:후원|기부|대표|채용|개인정보)/.test(block)) continue;
       for (const match of block.matchAll(CONTACT_EMAIL_PATTERN)) {
         const email = match[0];
-        if (!knowledge.conflicts.some(conflict => [conflict.left, conflict.right].some(side => side.quote.toLowerCase().includes(email.toLowerCase())))) emails.add(email);
+        if (!knowledge.conflicts.some(conflict => [conflict.left, conflict.right].some(side => contactText(side.quote).toLowerCase().includes(email.toLowerCase())))) emails.add(email);
       }
     }
   }
