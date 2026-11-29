@@ -1,5 +1,8 @@
 // Resolve links from the model used, never from the currently connected API alone.
-export function modelPricingInfo(model: string) {
+export function modelPricingInfo(model: string, apiProvider?: string | null) {
+  if (apiProvider === "azure-openai" || model.toLowerCase().startsWith("azure-openai/")) {
+    return { provider: "Microsoft Azure OpenAI", pricingUrl: "https://azure.microsoft.com/pricing/details/cognitive-services/openai-service/" };
+  }
   const id = model.toLowerCase().replace(/^(google|anthropic|openai)\//, "").replace(/^models\//, "");
   if (id.startsWith("gemini-")) return { provider: "Google", pricingUrl: "https://ai.google.dev/gemini-api/docs/pricing" };
   if (id.startsWith("claude-")) return { provider: "Anthropic", pricingUrl: "https://platform.claude.com/docs/en/about-claude/pricing" };
@@ -7,7 +10,10 @@ export function modelPricingInfo(model: string) {
   return { provider: null, pricingUrl: null };
 }
 // Standard paid-tier USD / million tokens, verified 2026-09-03.
-export function modelRates(model: string, at = Date.now()) {
+export function modelRates(model: string, at = Date.now(), apiProvider?: string | null) {
+  // Azure prices depend on the deployment's region and type. Keep them unknown
+  // until verified for that deployment rather than using OpenAI direct prices.
+  if (apiProvider === "azure-openai" || model.toLowerCase().startsWith("azure-openai/")) return null;
   // Gemini 4 Hydrogen standard paid tier, verified 2026-11-23: https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
   if (model === "gemini-4-hydrogen") return { input: 1.5, output: 7.5, cached: 0.075 };
   if (model === "gemini-3.8-flash") return at < Date.UTC(2027, 0, 1) ? { input: 0.75, output: 3.75, cached: 0.075 } : { input: 1.5, output: 7.5, cached: 0.15 };

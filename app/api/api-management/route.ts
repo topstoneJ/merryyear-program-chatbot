@@ -26,15 +26,18 @@ export async function GET(request: Request) {
     const settings = await DB.prepare("SELECT gemini_api_key_encrypted FROM site_settings WHERE id = 'default'").first<{ gemini_api_key_encrypted: string | null }>();
     const apiKey = await getConfiguredGeminiApiKey(settings);
     const model = configuredAiModel(apiKey);
+    const apiProvider = apiKey ? aiProviderFromKey(apiKey) : process.env.AI_PROVIDER === "azure-openai" ? "azure-openai" : null;
     return Response.json({ date: day.label, dateKey: day.key, currentDate: koreanDayBounds().key, model, totals, breakdown: breakdown.results, trackingStartedAt: started?.firstAt || null,
       models: models.results.map(item => ({ ...item, ...modelPricingInfo(item.model) })),
-      ...configuredGeminiApiKeyStatus(settings?.gemini_api_key_encrypted), apiProvider: apiKey ? aiProviderFromKey(apiKey) : null, rates: modelRates(model), ...modelPricingInfo(model) }, { headers: { "Cache-Control": "no-store" } });
+      ...configuredGeminiApiKeyStatus(settings?.gemini_api_key_encrypted), apiKeyDisabled: settings?.gemini_api_key_encrypted === GEMINI_API_KEY_DISABLED,
+      apiProvider, rates: modelRates(model, Date.now(), apiProvider), ...modelPricingInfo(model, apiProvider) }, { headers: { "Cache-Control": "no-store" } });
   } catch { return Response.json({ error: "API 사용량을 불러오지 못했습니다." }, { status: 500 }); }
 }
 
 export async function DELETE() {
   const denied = await requireAdminApi({ settings: true }); if (denied) return denied;
   try {
+    if (process.env.AI_PROVIDER === "azure-openai") return Response.json({ error: "Azure API 연결은 서버 환경 설정에서 관리합니다." }, { status: 409 });
     const DB = await ensureKnowledgeSchema();
     await DB.prepare("UPDATE site_settings SET gemini_api_key_encrypted = ?, updated_at = ? WHERE id = 'default'").bind(GEMINI_API_KEY_DISABLED, Date.now()).run();
     return Response.json(configuredGeminiApiKeyStatus(GEMINI_API_KEY_DISABLED));
@@ -44,7 +47,15 @@ export async function DELETE() {
 export async function PATCH(request: Request) {
   const denied = await requireAdminApi({ settings: true }); if (denied) return denied;
   try {
-    const body = await request.json() as { apiKey?: unknown };
+    const body = await request.json() as { apiKey?: unknown; useEnvironment?: unknown };
+    if (process.env.AI_PROVIDER === "azure-openai") {
+      if (body.useEnvironment !== true || body.apiKey !== undefined) return Response.json({ error: "Azure API 연결은 서버 환경 설정에서 관리합니다." }, { status: 409 });
+      const DB = await ensureKnowledgeSchema();
+      const previous = await DB.prepare("SELECT gemini_api_key_encrypted FROM site_settings WHERE id = 'default'").first<{ gemini_api_key_encrypted: string | null }>();
+      if (previous?.gemini_api_key_encrypted !== GEMINI_API_KEY_DISABLED) return Response.json({ error: "이미 서버 환경 설정의 API 연결을 사용하고 있습니다." }, { status: 409 });
+      await DB.prepare("UPDATE site_settings SET gemini_api_key_encrypted = ?, updated_at = ? WHERE id = 'default'").bind(null, Date.now()).run();
+      return Response.json(configuredGeminiApiKeyStatus(null));
+    }
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
     if (!apiKey || apiKey.length > 300 || /\s/.test(apiKey)) return Response.json({ error: "올바른 API 키를 입력해 주세요." }, { status: 400 });
     const DB = await ensureKnowledgeSchema();

@@ -1,10 +1,16 @@
-export type AiProvider = "google" | "openai" | "anthropic";
+export type AiProvider = "google" | "openai" | "anthropic" | "azure-openai";
 
 export function aiProviderFromKey(apiKey?: string | null): AiProvider {
+  if (process.env.AI_PROVIDER === "azure-openai") return "azure-openai";
   return apiKey?.startsWith("sk-ant-") ? "anthropic" : apiKey?.startsWith("sk-") ? "openai" : "google";
 }
 
 export function configuredAiModel(apiKey?: string | null) {
+  if (aiProviderFromKey(apiKey) === "azure-openai") {
+    const deployment = process.env.AZURE_OPENAI_DEPLOYMENT?.trim();
+    if (!deployment) throw new Error("AZURE_OPENAI_DEPLOYMENT is required for Azure OpenAI");
+    return deployment;
+  }
   if (aiProviderFromKey(apiKey) === "anthropic") return process.env.ANTHROPIC_MODEL || "claude-sonnet-4-6";
   return aiProviderFromKey(apiKey) === "openai"
     ? process.env.OPENAI_MODEL || "gpt-5.4-mini"
@@ -18,6 +24,19 @@ type InternalAiRequest = {
   input?: unknown;
   response_format?: { schema?: unknown };
 };
+
+function azureResponsesUrl() {
+  let url: URL;
+  try { url = new URL(process.env.AZURE_OPENAI_BASE_URL?.trim() || ""); }
+  catch { throw new Error("AZURE_OPENAI_BASE_URL must be an Azure HTTPS /openai/v1/ endpoint"); }
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash
+    || !/^[a-z0-9][a-z0-9-]*\.(?:openai\.azure\.com|services\.ai\.azure\.com)$/i.test(url.hostname)
+    || !/^\/openai\/v1\/?$/.test(url.pathname)) {
+    throw new Error("AZURE_OPENAI_BASE_URL must be an Azure HTTPS /openai/v1/ endpoint");
+  }
+  url.pathname = "/openai/v1/responses";
+  return url.toString();
+}
 
 // Every response object has a closed shape on both strict-output providers.
 // Keep the caller's schema intact (PDF extraction and chat have separate schemas).
@@ -53,6 +72,27 @@ export function prepareAiRequest(apiKey: string, init: RequestInit): { provider:
       }),
     },
   };
+  if (provider === "azure-openai") {
+    // Azure keys are opaque. Never infer another provider from their format or
+    // send an old key retained in the settings database to this endpoint.
+    const azureApiKey = process.env.AZURE_OPENAI_API_KEY?.trim();
+    if (!azureApiKey || !apiKey || apiKey === "!disabled") throw new Error("Azure OpenAI API key is unavailable");
+    return {
+      provider, model: `azure-openai/${model}`, url: azureResponsesUrl(),
+      init: {
+        ...init,
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "api-key": azureApiKey },
+        body: JSON.stringify({
+          model, store: false,
+          instructions: source.system_instruction,
+          input: source.input,
+          reasoning: { effort: "low" },
+          ...(schema ? { text: { format: { type: "json_schema", name: "structured_response", strict: true, schema } } } : {}),
+        }),
+      },
+    };
+  }
   return {
     provider, model, url: "https://api.openai.com/v1/responses",
     init: {

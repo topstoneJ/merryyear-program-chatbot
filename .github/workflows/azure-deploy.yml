@@ -4,16 +4,51 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      inspect_only:
+        description: Verify the configured Azure target without deploying
+        type: boolean
+        default: false
+      build_only:
+        description: Test and package source without Azure access or deployment
+        type: boolean
+        default: false
 
 concurrency:
   group: azure-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  preflight:
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_WEBAPP_URL: ${{ vars.AZURE_WEBAPP_URL }}
+      AI_PROVIDER: ${{ vars.AI_PROVIDER || 'google' }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-hydrogen' }}
+      AZURE_OPENAI_RESOURCE_GROUP: ${{ vars.AZURE_OPENAI_RESOURCE_GROUP }}
+      AZURE_OPENAI_RESOURCE_NAME: ${{ vars.AZURE_OPENAI_RESOURCE_NAME }}
+      AZURE_OPENAI_BASE_URL: ${{ vars.AZURE_OPENAI_BASE_URL }}
+      AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+      AZURE_OPENAI_MODEL: ${{ vars.AZURE_OPENAI_MODEL }}
+      AZURE_OPENAI_MODEL_VERSION: ${{ vars.AZURE_OPENAI_MODEL_VERSION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Verify target application and model deployment
+        run: python3 scripts/configure-ai-deployment.py preflight
+
   build-and-deploy:
+    needs: preflight
+    if: ${{ always() && !inputs.inspect_only && (needs.preflight.result == 'success' || inputs.build_only) }}
     runs-on: ubuntu-latest
     environment: production
     env:
@@ -21,6 +56,13 @@ jobs:
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       AZURE_WEBAPP_URL: ${{ vars.AZURE_WEBAPP_URL }}
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-4-hydrogen' }}
+      AI_PROVIDER: ${{ vars.AI_PROVIDER || 'google' }}
+      AZURE_OPENAI_RESOURCE_GROUP: ${{ vars.AZURE_OPENAI_RESOURCE_GROUP }}
+      AZURE_OPENAI_RESOURCE_NAME: ${{ vars.AZURE_OPENAI_RESOURCE_NAME }}
+      AZURE_OPENAI_BASE_URL: ${{ vars.AZURE_OPENAI_BASE_URL }}
+      AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
+      AZURE_OPENAI_MODEL: ${{ vars.AZURE_OPENAI_MODEL }}
+      AZURE_OPENAI_MODEL_VERSION: ${{ vars.AZURE_OPENAI_MODEL_VERSION }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -50,7 +92,15 @@ jobs:
         run: node scripts/check-deployment-data.mjs
 
       - name: Run tests
+        env:
+          AI_PROVIDER: ''
+          AZURE_OPENAI_API_KEY: ''
+          AZURE_OPENAI_BASE_URL: ''
+          AZURE_OPENAI_DEPLOYMENT: ''
         run: pnpm test
+
+      - name: Test deployment configuration and verification
+        run: python3 -m unittest discover -s scripts -p 'test_*deployment.py'
 
       - name: Assemble standalone deployment
         shell: bash
@@ -69,37 +119,51 @@ jobs:
       - name: Reject runtime data in deployment package
         run: node scripts/check-deployment-data.mjs deploy
 
+      - name: Preserve verified deployment package
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: standalone-${{ github.sha }}
+          path: deploy/
+          include-hidden-files: true
+          retention-days: 1
+
+      - name: Preserve verified application files
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-${{ github.sha }}
+          path: |
+            deploy/server.js
+            deploy/.next/
+            deploy/public/
+          include-hidden-files: true
+          retention-days: 1
+
       - name: Sign in to Azure
+        if: ${{ !inputs.build_only }}
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
       - name: Deploy to Azure App Service
+        if: ${{ !inputs.build_only }}
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           package: deploy
 
-      - name: Configure Gemini model
-        id: configure_gemini
-        shell: bash
-        run: |
-          previous_model="$(az webapp config appsettings list --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --query "[?name=='GEMINI_MODEL'].value | [0]" --output tsv --only-show-errors)"
-          echo "previous_model=${previous_model:-gemini-3.8-flash}" >> "$GITHUB_OUTPUT"
-          echo "Previous Gemini model: ${previous_model:-gemini-3.8-flash}"
-          az webapp config appsettings set --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --settings "GEMINI_MODEL=$GEMINI_MODEL" --output none --only-show-errors
+      - name: Configure AI connection
+        if: ${{ !inputs.build_only }}
+        id: configure_ai
+        run: python3 scripts/configure-ai-deployment.py configure
 
       - name: Restart Azure App Service
+        if: ${{ !inputs.build_only }}
         run: az webapp restart --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME"
 
-      - name: Verify deployed Gemini model
-        shell: bash
-        run: |
-          configured_model="$(az webapp config appsettings list --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --query "[?name=='GEMINI_MODEL'].value | [0]" --output tsv --only-show-errors)"
-          test "$configured_model" = "$GEMINI_MODEL"
-          echo "Verified Gemini model: $configured_model"
-
       - name: Verify production health
+        if: ${{ !inputs.build_only }}
         shell: bash
         run: |
           for attempt in {1..30}; do
@@ -112,13 +176,20 @@ jobs:
           exit 1
 
       - name: Verify connected AI response
+        if: ${{ !inputs.build_only }}
         id: verify_ai
-        run: python3 scripts/verify-ai-deployment.py --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --url "$AZURE_WEBAPP_URL" --expected-model "$GEMINI_MODEL"
-
-      - name: Restore previous Gemini model after failed AI check
-        if: failure() && steps.verify_ai.conclusion == 'failure'
-        env:
-          PREVIOUS_GEMINI_MODEL: ${{ steps.configure_gemini.outputs.previous_model }}
+        shell: bash
         run: |
-          az webapp config appsettings set --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --settings "GEMINI_MODEL=$PREVIOUS_GEMINI_MODEL" --output none --only-show-errors
-          az webapp restart --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME"
+          expected_model="$GEMINI_MODEL"
+          if [ "$AI_PROVIDER" = "azure-openai" ]; then
+            expected_model="$AZURE_OPENAI_DEPLOYMENT"
+          fi
+          python3 scripts/verify-ai-deployment.py --resource-group "$AZURE_RESOURCE_GROUP" --name "$AZURE_WEBAPP_NAME" --url "$AZURE_WEBAPP_URL" --expected-provider "$AI_PROVIDER" --expected-model "$expected_model"
+
+      - name: Restore previous AI settings after failed verification
+        if: ${{ failure() && (steps.configure_ai.outcome == 'success' || steps.configure_ai.outcome == 'failure') }}
+        run: python3 scripts/configure-ai-deployment.py rollback
+
+      - name: Remove private rollback snapshot
+        if: always()
+        run: python3 scripts/configure-ai-deployment.py cleanup

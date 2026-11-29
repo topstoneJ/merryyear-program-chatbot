@@ -25,7 +25,17 @@ type ChatMessage = {
   question: string;
   answer?: Answer;
   thinking?: boolean;
+  error?: boolean;
 };
+
+function chatErrorAnswer(code?: unknown): Answer {
+  const text = code === "ai_rate_limit"
+    ? "AI 서비스 요청 한도에 도달했습니다. 잠시 후 다시 질문해 주세요. 이는 사업 지원 여부와 관계없는 일시적인 오류입니다."
+    : code === "answer_verification_failed"
+    ? "답변의 정확성을 확인하지 못했습니다. 잠시 후 다시 질문해 주세요. 이는 지원 불가나 사업 기준 부재를 뜻하지 않습니다."
+    : "답변을 만드는 중 문제가 생겼어요. 잠시 후 다시 질문해 주세요.";
+  return { text, source: "", page: 0, confidence: 0, review: true };
+}
 
 type SurveyGroup = {
   question: string;
@@ -133,7 +143,7 @@ export function HomeClient({ previewSettings, initialSettings }: { previewSettin
 
   const business = businesses.find((item) => item.id === businessId) || businesses[0] || EMPTY_BUSINESS;
   const isAdminGuide = businessId === ADMIN_GUIDE_BUSINESS_ID;
-  const completedMessages = useMemo(() => messages.filter(message => !message.thinking && message.answer), [messages]);
+  const completedMessages = useMemo(() => messages.filter(message => !message.thinking && !message.error && message.answer), [messages]);
   const conversationCharacters = completedMessages.reduce((total, message) => total + message.question.length + message.answer!.text.length, 0);
   const conversationLimitReached = completedMessages.length >= MAX_CHAT_TURNS || conversationCharacters >= MAX_CHAT_CHARACTERS;
   const privacyPolicyText = useMemo(() => resolvePrivacyPolicy(siteSettings.privacyPolicy, siteSettings.organizationName, siteSettings.contact), [siteSettings.privacyPolicy, siteSettings.organizationName, siteSettings.contact]);
@@ -269,7 +279,11 @@ export function HomeClient({ previewSettings, initialSettings }: { previewSettin
         setMessages(previous => previous.filter(message => message.id !== id));
         return;
       }
-      if (!response.ok || !payload.answer) throw new Error(payload.error || "Answer request failed");
+      if (!response.ok || !payload.answer) {
+        const answer = chatErrorAnswer(payload.code);
+        setMessages(previous => previous.map(message => message.id === id ? { ...message, thinking: false, error: true, answer } : message));
+        return;
+      }
 
       setMessages((previous) =>
         previous.map((message) =>
@@ -277,9 +291,9 @@ export function HomeClient({ previewSettings, initialSettings }: { previewSettin
         ),
       );
     } catch {
-      const answer: Answer = { text: "답변을 만드는 중 문제가 생겼어요. 잠시 후 다시 질문해 주세요.", source: "", page: 0, confidence: 65, review: true };
+      const answer = chatErrorAnswer();
       setMessages((previous) =>
-        previous.map((message) => (message.id === id ? { ...message, thinking: false, answer } : message)),
+        previous.map((message) => (message.id === id ? { ...message, thinking: false, error: true, answer } : message)),
       );
     }
   }

@@ -56,7 +56,7 @@ export async function PATCH(request: Request) {
       if (!previous) return Response.json({ error: "설정을 찾을 수 없습니다." }, { status: 404 });
       const apiKey = await getConfiguredGeminiApiKey(previous);
       const provider = apiKey ? aiProviderFromKey(apiKey) : null;
-      const providerName = provider === "google" ? "Google" : provider === "openai" ? "OpenAI" : provider === "anthropic" ? "Anthropic" : "연결되지 않음";
+      const providerName = provider === "google" ? "Google" : provider === "openai" ? "OpenAI" : provider === "azure-openai" ? "Microsoft Azure OpenAI" : provider === "anthropic" ? "Anthropic" : "연결되지 않음";
       const server = process.env.WEBSITE_SITE_NAME ? "Microsoft Azure App Service" : process.env.VERCEL ? "Vercel" : "현재 배포 서버";
       const region = process.env.REGION_NAME || process.env.WEBSITE_LOCATION;
       return Response.json({ draft: refreshPrivacyPolicyDraft(current, { server, region, apiProvider: providerName, apiModel: apiKey ? configuredAiModel(apiKey) : undefined }) });
@@ -96,6 +96,7 @@ export async function PATCH(request: Request) {
     const primaryColor = clean(form.get("primaryColor"), 7);
     const secondaryColor = form.has("secondaryColor") ? clean(form.get("secondaryColor"), 7) : null;
     const apiKey = clean(form.get("apiKey"), 300);
+    if (apiKey && process.env.AI_PROVIDER === "azure-openai") return Response.json({ error: "Azure API 연결은 서버 환경 설정에서 관리합니다." }, { status: 409 });
     if (!organizationName || !mainHeadline || !mainSubcopy || !chatbotGreeting || !/^#[0-9a-f]{6}$/i.test(primaryColor) || (secondaryColor !== null && !/^#[0-9a-f]{6}$/i.test(secondaryColor))) {
       return Response.json({ error: "입력 내용을 확인해 주세요." }, { status: 400 });
     }

@@ -68,7 +68,7 @@ export function applyPrivacyInquiry(content: string, department: string, contact
 export type PrivacyRuntimeState = {
   server: string;
   region?: string;
-  apiProvider: "Google" | "OpenAI" | "Anthropic" | "연결되지 않음";
+  apiProvider: "Google" | "OpenAI" | "Microsoft Azure OpenAI" | "Anthropic" | "연결되지 않음";
   apiModel?: string;
 };
 
@@ -80,6 +80,8 @@ export function refreshPrivacyPolicyDraft(content: string, state: PrivacyRuntime
     : `• ${state.apiProvider} API${state.apiModel ? `(${state.apiModel})` : ""}: 질문 분석과 답변 생성을 위해 이용자의 질문, 같은 대화의 이전 질문·답변, 선택한 사업과 공통으로 사용하는 활성 자료, 답변 설정과 담당자 연락처가 암호화된 통신망을 통해 전송될 수 있습니다. 승인 FAQ로 바로 답변할 때에는 해당 답변을 위한 외부 AI 호출을 하지 않습니다.`;
   const openAi = state.apiProvider === "OpenAI"
     ? "\n• OpenAI API 요청에는 응답 저장을 비활성화하는 설정(store: false)을 사용합니다. API 입력과 출력의 처리·보관은 OpenAI의 적용 정책을 따릅니다."
+    : state.apiProvider === "Microsoft Azure OpenAI"
+    ? "\n• Microsoft Azure OpenAI API 요청에는 응답 저장을 비활성화하는 설정(store: false)을 사용합니다. AI 처리 지역은 배포 유형에 따르며, Global Standard 배포는 한국 중부 리소스를 사용하더라도 요청이 한국 외 Azure 지역에서 처리될 수 있습니다. 입력과 출력의 처리·보관은 Microsoft Azure의 적용 정책과 기관의 계약·설정에 따릅니다."
     : "";
   const section = `3. 개인정보 처리 위탁 및 국외 이전\n• 서비스 운영 서버: ${location} 환경을 사용합니다. 데이터베이스와 파일 저장소의 지역은 웹서버 지역과 다를 수 있으며 별도로 확인해야 합니다.\n${ai}${openAi}\n• 관리자 기능에서는 자료 분석·충돌 확인·상담 재분류를 위한 자료와 상담 내용이 전송될 수 있습니다. 관리자 운영 안내에서는 현재 계정의 조회 권한에 따라 관리자 아이디·권한·운영 통계·반복 질문 등이 전송될 수 있습니다.\n• 처리 국가, 보관·삭제와 모델 학습 이용 조건은 실제 공급사와 기관의 계약·설정에 따릅니다. 응답 저장 비활성화 설정만으로 모든 로그 보관이 중단되는 것은 아닙니다.\n• 국외 이전을 원하지 않는 이용자는 챗봇을 사용하지 않고 해당 사업 담당자에게 전화나 이메일로 문의할 수 있습니다.\n`;
   const sectionPattern = /3\. 개인정보 처리 위탁 및 국외 이전[\s\S]*?(?=\n4\.\s)/;

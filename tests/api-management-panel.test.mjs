@@ -104,3 +104,25 @@ test('usage from multiple API models remains visible with per-model tokens and f
   assert.match(text,/gemini-3\.8-flash/);assert.match(text,/gpt-5\.4-mini/);
   assert.match(text,/4,000/);assert.match(text,/700/);assert.match(text,/\$1\.2500/);
 });
+
+test('Azure environment management hides manual key controls and shows its provider', async t => {
+  const h=harness(t);h.render();
+  h.requests[0].resolve(Response.json({...usage('gpt-6.2-sol'),apiProvider:'azure-openai',provider:'Microsoft Azure OpenAI',apiKeyManagedByEnvironment:true,environmentApiKeyConfigured:true,storedApiKeyConfigured:false}));await flush();
+  const tree=h.render();
+  assert.match(h.text(tree),/Microsoft Azure OpenAI API 연결됨/);
+  assert.match(h.text(tree),/서버 환경 설정에서 관리합니다/);
+  assert.equal(h.find(tree,node=>node.type==='input' && node.props.type==='password'),null);
+  assert.equal(h.find(tree,node=>node.type==='button' && node.props.children==='API 키 삭제'),null);
+});
+
+test('a disabled Azure connection can be re-enabled without submitting a manual key', async t => {
+  const h=harness(t);h.render();
+  h.requests[0].resolve(Response.json({...usage('gpt-6.2-sol'),apiKeyManagedByEnvironment:true,apiKeyConfigured:false,apiKeyDisabled:true,environmentApiKeyConfigured:true,storedApiKeyConfigured:false}));await flush();
+  const enable=h.find(h.render(),node=>node.type==='button' && node.props.children==='Azure API 연결 다시 사용');
+  assert.equal(enable.props.disabled,false);
+  const pending=enable.props.onClick();
+  assert.equal(h.requests[1].init.method,'PATCH');
+  assert.deepEqual(JSON.parse(h.requests[1].init.body),{useEnvironment:true});
+  h.requests[1].resolve(Response.json({apiKeyConfigured:true}));await pending;await flush();
+  assert.match(h.text(h.render()),/서버에 설정된 Azure API 연결을 다시 사용합니다/);
+});

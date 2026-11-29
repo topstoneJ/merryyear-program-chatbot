@@ -111,7 +111,7 @@ export function contractRepairInstruction(error: unknown) {
       impossible_without_exclusion: "전체 자격 불가를 입증한 조건이 없습니다. 특정 소득·나이 한 가지 조건의 비교 질문은 questionTarget=specific, decision=fact, resolution=complete, eligibilityEvidence=[]로 답하고 해당 조건 범위만 설명하세요.",
       decision_resolution_mismatch: "허용 조합을 맞추세요: fact=complete/partial, need_info=needs_user, consult=missing_policy/conflict/action_required, possible/impossible=complete. 문의·미확인 상태에서 지원 불가나 가능을 단정하지 마세요.",
     };
-    return `[서버 검증 실패: ${error.code}] ${details[error.code] || ""} 응답 계약을 다시 적용하세요. 판정값만 바꾸지 말고 질문과 원문 근거부터 재검토하여 본문도 일치시킨 완전한 JSON을 반환하세요. 모델 출력은 6개 필드 계약을 유지합니다. 위 내부 상태의 대응 outcome은 fact=information, need_info=need_user_info, 별도 문의=policy_unconfirmed입니다. 개인 전체 자격 판정이 아니면 eligibilityEvidence=[]입니다.`;
+    return `[서버 검증 실패: ${error.code}] ${details[error.code] || ""} 응답 계약을 다시 적용하세요. 판정값만 바꾸지 말고 질문과 원문 근거부터 재검토하여 본문도 일치시킨 완전한 JSON을 반환하세요. 모델 출력은 6개 필드 계약을 유지합니다. 위 내부 상태의 대응 outcome은 fact=information, 질문의 목적·대상 확인=need_question_details, 개인 전체 자격의 사용자 조건 부족=need_user_info, 별도 문의=policy_unconfirmed입니다. 개인 전체 자격 판정이 아니면 eligibilityEvidence=[]입니다.`;
   }
   if (error instanceof SyntaxError || error instanceof Error && /^(Invalid (?:AI|Gemini) response contract|Unknown answer source|Eligibility decision without a source)$/.test(error.message))
     return "[서버 형식 검증 실패] 요청된 JSON 스키마, 실제 출처 id와 근거 종류를 확인하여 완전한 JSON 객체를 반환하세요.";
