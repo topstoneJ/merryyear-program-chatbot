@@ -106,7 +106,8 @@ def configure(scope, desired, backup):
         key = keys.get("key1")
         if not isinstance(key, str) or not key or "\n" in key or "\r" in key:
             raise ConfigurationFailed("azure_key_unavailable")
-        print("::add-mask::" + key, flush=True)
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print("::add-mask::" + key, flush=True)
         desired["AZURE_OPENAI_API_KEY"] = key
     az("webapp", "config", "appsettings", "set", *scope, "--settings",
        *(key + "=" + value for key, value in desired.items()))

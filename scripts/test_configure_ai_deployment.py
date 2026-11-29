@@ -88,7 +88,7 @@ class ConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             backup = Path(directory) / "rollback.json"
             output = io.StringIO()
-            with patch.dict(os.environ, ENVIRONMENT, clear=True):
+            with patch.dict(os.environ, {**ENVIRONMENT, "GITHUB_ACTIONS": "true"}, clear=True):
                 desired = configure_ai.desired_settings()
                 actual = {**previous, **desired, "AZURE_OPENAI_API_KEY": "test-only-azure-key"}
                 with patch.object(configure_ai, "settings", side_effect=[previous, actual]), \
@@ -105,6 +105,19 @@ class ConfigurationTests(unittest.TestCase):
             self.assertNotIn("test-only-azure-key", "\n".join(lines[1:]))
             self.assertNotIn("private-admin-password", output.getvalue())
             self.assertNotIn("private-database", backup.read_text("utf-8"))
+
+    def test_local_configuration_never_emits_the_github_mask_command_or_key(self):
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, ENVIRONMENT, clear=True):
+            desired = configure_ai.desired_settings()
+            actual = {**desired, "AZURE_OPENAI_API_KEY": "test-only-local-key"}
+            with patch.object(configure_ai, "settings", side_effect=[{}, actual]), \
+                    patch.object(configure_ai, "az", side_effect=[{"key1": "test-only-local-key"}, None]), \
+                    redirect_stdout(output):
+                configure_ai.configure(SCOPE, desired, Path(directory) / "rollback.json")
+        self.assertNotIn("test-only-local-key", output.getvalue())
+        self.assertNotIn("::add-mask::", output.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["configuration"], "passed")
 
     def test_rollback_restores_exact_ai_values_and_removes_only_previously_absent_ai_settings(self):
         previous = {"AI_PROVIDER": "", "GEMINI_MODEL": "gemini-before", "AZURE_OPENAI_API_KEY": "old-test-key"}
