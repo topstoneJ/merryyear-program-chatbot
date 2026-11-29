@@ -10,7 +10,7 @@ test('single-outcome prompt excludes the competing legacy classification workflo
  assert.match(prompt,/지시의 우선순위와 근거 종류/);assert.match(prompt,/근거 자료 선택/);assert.match(prompt,/개인정보/);
 });
 test('single outcome compiles to coherent internal states for every branch',()=>{
- const expected={information:['fact','complete'],partial_information:['fact','partial'],need_user_info:['need_info','needs_user'],policy_unconfirmed:['consult','missing_policy'],policy_conflict:['consult','conflict'],staff_action:['consult','action_required'],all_personal_criteria_confirmed_met:['possible','complete'],personal_disqualifier_confirmed_without_exception:['impossible','complete'],system_information:['fact','complete'],unrelated:['out_of_scope','complete']};
+ const expected={information:['fact','complete'],partial_information:['fact','partial'],need_question_details:['need_info','needs_user'],need_user_info:['need_info','needs_user'],policy_unconfirmed:['consult','missing_policy'],policy_conflict:['consult','conflict'],staff_action:['consult','action_required'],all_personal_criteria_confirmed_met:['possible','complete'],personal_disqualifier_confirmed_without_exception:['impossible','complete'],system_information:['fact','complete'],unrelated:['out_of_scope','complete']};
  for(const outcome of OUTCOMES){const result=compileAnswerPlan(JSON.stringify(wire({outcome})));assert.deepEqual([result.decision,result.resolution],expected[outcome]);}
 });
 test('model cannot override server-owned outcome state or supply unknown output fields',()=>{
@@ -41,4 +41,32 @@ test('unconfirmed policy is always reviewed consultation, not a contradictory co
  const h=chatHarness({raw:JSON.stringify(wire({outcome:'policy_unconfirmed',text:'자료에 별도 확인으로 안내되어 있어요.'}))});
  const r=await h.ask({question:'이 예외는 어떻게 하나요?'});
  assert.equal(r.status,200);assert.equal(r.payload.answer.decision,'consult');assert.equal(r.payload.answer.review,true);assert.equal(h.reviewRequests.length,1);
+});
+
+test('an unclear request can ask one question without becoming a personal eligibility decision',async()=>{
+ const raw=JSON.stringify(wire({outcome:'need_question_details',text:'지원 범위와 신청 방법 중 어떤 내용이 궁금하신가요?',source:'',page:0}));
+ const compiled=compileAnswerPlan(raw);
+ assert.equal(compiled.questionTarget,'specific');assert.equal(compiled.decision,'need_info');assert.equal(compiled.resolution,'needs_user');
+ assert.equal(compiled.evidenceKind,'none');assert.deepEqual(compiled.eligibilityEvidence,[]);
+ const personal=compileAnswerPlan(JSON.stringify(wire({outcome:'need_user_info',source:'',page:0})));
+ assert.equal(personal.questionTarget,'eligibility');
+ const h=chatHarness({raw});const r=await h.ask({question:'도움을 받고 싶어요.'});
+ assert.equal(r.status,200);assert.equal(r.payload.answer.decision,'need_info');assert.equal(r.payload.answer.review,false);
+ assert.match(r.payload.answer.text,/지원 범위와 신청 방법 중 어떤 내용/);assert.doesNotMatch(r.payload.answer.text,/전화번호:|이메일:/);
+ assert.equal(h.reviewRequests.length,1);assert.equal(h.records.length,1);
+ const schema=h.requests[0].response_format.schema;
+ assert.ok(schema.properties.outcome.enum.includes('need_question_details'));
+});
+
+test('clarification outcomes still require evidence review and cannot publish unsupported business facts',async()=>{
+ const checks={answersQuestion:true,groundedClaims:false,correctNumbers:true,completeConditions:true,calibratedDecision:true,appropriateReferral:true};
+ const raw=JSON.stringify(wire({outcome:'need_question_details',text:'모든 비용은 한도 없이 지원돼요. 어떤 신청 절차가 궁금하신가요?',source:'',page:0}));
+ const review={checks,issues:['unsupported_claim'],calculations:[],evidence:[
+  {claimId:'c0',ids:[],verdict:'not_policy_claim'},
+  {claimId:'c1',ids:[],verdict:'not_in_source'},
+  {claimId:'c2',ids:[],verdict:'not_policy_claim'},
+ ]};
+ const h=chatHarness({raw,review});const r=await h.ask({question:'도움을 받고 싶어요.'});
+ assert.equal(r.status,502);assert.equal(r.payload.code,'answer_verification_failed');
+ assert.equal(h.reviewRequests.length,2);assert.equal(h.records.length,0);
 });

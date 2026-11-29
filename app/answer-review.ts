@@ -139,5 +139,5 @@ export function reviewRepairInstruction(error: AnswerReviewError) {
     ? "단일 조건·선정 절차 질문의 확인된 설명은 specific/fact/complete이며 eligibilityEvidence=[]입니다. 개인 전체 자격 질문인데 사용자 조건이 부족하면 eligibility/need_info/needs_user이고 eligibilityEvidence=[]입니다. 원문에 별도 문의라고 명시된 예외는 consult/missing_policy/review=true이며 불가 단정이 아닙니다. 일부 소득·연령 조건만 충족한 상태에 possible을 쓰지 마세요."
     : "";
   const arithmeticHelp = error.arithmeticFacts.length ? ` 서버가 원문·사용자 입력 숫자와 대조하고 직접 검산한 산술 관계: ${error.arithmeticFacts.join(" / ")}. 이는 숫자 관계만 확인한 것이며 정책 적용 대상·단위·기간은 원문으로 확인하세요.` : "";
-  return `[독립 근거 검증 실패: ${error.codes.join(", ")}] ${decisionHelp}${arithmeticHelp} 원문과 질문을 다시 확인하고 이전 초안의 오류·누락을 바로잡은 전체 응답을 작성하세요. 확인된 사실은 보존하세요. 검증 실패 자체를 정책 미명시나 전화문의 사유로 바꾸지 마세요. 모델 출력은 6개 필드 계약이며 outcome은 단일 조건·절차 설명=information, 사용자 조건 부족=need_user_info, 원문상 별도 문의=policy_unconfirmed로 대응합니다.`;
+  return `[독립 근거 검증 실패: ${error.codes.join(", ")}] ${decisionHelp}${arithmeticHelp} 원문과 질문을 다시 확인하고 이전 초안의 오류·누락을 바로잡은 전체 응답을 작성하세요. 확인된 사실은 보존하세요. 검증 실패 자체를 정책 미명시나 전화문의 사유로 바꾸지 마세요. 모델 출력은 6개 필드 계약이며 outcome은 단일 조건·절차 설명=information, 질문의 목적·대상 확인=need_question_details, 개인 전체 자격의 사용자 조건 부족=need_user_info, 원문상 별도 문의=policy_unconfirmed로 대응합니다.`;
 }

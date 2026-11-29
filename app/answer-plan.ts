@@ -2,11 +2,12 @@ import { answerSchema, AnswerContractError, type AnswerDraft } from "./answer-co
 import type { AnswerKnowledge } from "./answer-knowledge";
 import { reviewEvidence } from "./answer-review";
 
-export const OUTCOMES = ["information", "partial_information", "need_user_info", "policy_unconfirmed", "policy_conflict", "staff_action", "all_personal_criteria_confirmed_met", "personal_disqualifier_confirmed_without_exception", "system_information", "unrelated"] as const;
+export const OUTCOMES = ["information", "partial_information", "need_question_details", "need_user_info", "policy_unconfirmed", "policy_conflict", "staff_action", "all_personal_criteria_confirmed_met", "personal_disqualifier_confirmed_without_exception", "system_information", "unrelated"] as const;
 type Outcome = typeof OUTCOMES[number];
 const STATES: Record<Outcome, Pick<AnswerDraft, "decision" | "resolution" | "questionTarget">> = {
   information: { decision:"fact", resolution:"complete", questionTarget:"specific" },
   partial_information: { decision:"fact", resolution:"partial", questionTarget:"specific" },
+  need_question_details: { decision:"need_info", resolution:"needs_user", questionTarget:"specific" },
   need_user_info: { decision:"need_info", resolution:"needs_user", questionTarget:"eligibility" },
   policy_unconfirmed: { decision:"consult", resolution:"missing_policy", questionTarget:"specific" },
   policy_conflict: { decision:"consult", resolution:"conflict", questionTarget:"specific" },
@@ -17,11 +18,12 @@ const STATES: Record<Outcome, Pick<AnswerDraft, "decision" | "resolution" | "que
   unrelated: { decision:"out_of_scope", resolution:"complete", questionTarget:"unrelated" },
 };
 
-export const ANSWER_PLAN_INSTRUCTION = `[모델 출력 계약 answer-plan-v3]
+export const ANSWER_PLAN_INSTRUCTION = `[모델 출력 계약 answer-plan-v4]
 앞의 규칙에 나오는 decision/resolution/questionTarget/evidenceKind/review/contactPhone/contactEvidence는 서버 내부 상태다. 이 필드들을 직접 출력하지 않는다. 모델은 categoryId, outcome, text, source, page, eligibilityEvidence의 6개 필드만 출력한다.
 outcome 하나로 질문의 해결 상태를 선택한다:
 information: 자료로 답할 수 있는 일반 정보, 특정 비용·조건·절차의 허용/불가, 한 가지 소득·나이 조건 충족 여부, 선정 심의 절차 안내. 개인 전체 자격이나 선정을 확정하는 것이 아니다.
 partial_information: 핵심은 답할 수 있으나 부수적인 일부 정보만 미확인. 확인된 부분을 보존한다.
+need_question_details: 선택 사업과 관련된 막연한 희망이나 요청만 있어 무엇을 안내해야 할지 특정할 수 없음. 궁금한 지원 항목·범위·절차를 좁히는 비식별 확인 질문 하나를 한다. 이름·연락처·진단명 등 개인정보를 요구하지 않고 개인 전체 자격을 판정하지 않는다. 앞선 대화에서 문의 목적이 이미 확인됐거나, 일반 사업 안내·구체적인 항목 질문에 자료로 답할 수 있으면 이 outcome을 쓰지 않는다. 정책이 없다는 이유로 질문을 되묻지 않는다.
 need_user_info: 개인 전체 신청 자격을 묻는데 결론을 바꿀 사용자 조건이 부족함. 이미 아는 조건은 보존하고 필요한 비식별 조건만 질문한다.
 policy_unconfirmed: 필요한 정책이 없거나, 원문에서 해당 예외를 별도 문의/확인으로 정함. 이 경우 지원 불가가 아니다.
 policy_conflict: 같은 범위의 정책이 직접 충돌하여 결론을 못 정함.
@@ -32,7 +34,7 @@ system_information: 챗봇 자체 기능·제한·개인정보 주의만 설명.
 unrelated: 선택 사업과 챗봇 이용 모두와 무관함.
 먼저 text에 질문 범위의 답변을 작성하고 근거를 확인한 다음 마지막에 outcome 하나를 선택한다. 본문에서 다른 필수 자격을 더 확인해야 한다고 썼다면 all_personal_criteria_confirmed_met를 선택할 수 없다.
 eligibilityEvidence는 두 개인 전체 자격 판정에서만 원문·사용자 진술을 연결한다. 각 항목은 policyEvidenceId(knowledge의 원문 행 id), userMessageId(userStatements의 id), result(met/unmet) 세 필드다. 원문이나 사용자 진술을 재작성·요약 인용하지 않고 제공된 ID만 선택한다. 서버가 실제 문구를 연결한다. AI의 이전 답변은 사용자 진술이 아니다. 나머지 outcome의 eligibilityEvidence는 []이다. 정책 근거를 새로 만들지 않는다.
-source는 사업 사실에 사용한 실제 자료 ID이며 시스템 설명·무관한 답변은 빈 문자열이다. page는 해당 근거의 실제 쪽수, 모르면 0이다.
+source는 사업 사실에 사용한 실제 자료 ID이며 시스템 설명·무관한 답변·사업 사실을 단정하지 않는 순수 확인 질문은 빈 문자열이고 page=0이다. 확인 질문 앞에 사업 사실을 설명한다면 그 사실도 실제 자료 ID와 별도 검수를 거쳐야 한다. page는 해당 근거의 실제 쪽수, 모르면 0이다.
 text는 질문의 결론을 먼저 설명하고 필요한 조건만 덧붙인다. 고정 판정 도입부, 출처 블록과 문의처 블록은 서버가 붙인다. 문의가 필요하면 무엇을 확인할지 설명한다. 서버가 계약·의미를 별도로 검증하므로 판정값을 맞추기 위해 정책을 바꾸지 않는다.`;
 
 export function answerPlanSchema(categories: string[], knowledge: AnswerKnowledge, userStatements: string[] = [""]) {
