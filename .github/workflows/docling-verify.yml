@@ -37,7 +37,7 @@ jobs:
         run: |
           docker exec review-docling pip freeze > docling-packages.txt
           docker exec review-docling sh -c 'find /opt/docling/models -type f -exec sha256sum {} \;' > docling-model-hashes.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: success()
         with:
           name: docling-real-conversion
