@@ -35,7 +35,7 @@ jobs:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
       - name: Inspect or configure existing resources
         run: python scripts/azure-operations-review.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: operations-review
           path: operations-review.json
